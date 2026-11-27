@@ -83,7 +83,15 @@ const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(300, 'x'), Bu
     ok((await call('POST', '/api/reports', Object.assign({}, rep, { fecha: 'ayer' }), t1)).status === 400, 'fecha inválida → 400');
     ok((await call('POST', '/api/reports', rep, t1)).status === 201, 'técnico 1 sube informe');
     r = await call('POST', '/api/reports', rep, t1);
-    ok(r.status === 200 && r.json.dup, 'reenvío del mismo informe no se duplica');
+    ok(r.status === 200 && r.json.updated, 'reenvío del mismo informe lo actualiza, no lo duplica');
+    const tot0 = (await call('GET', '/api/reports', undefined, adm)).json.total;
+    await call('POST', '/api/reports', Object.assign({}, rep, { problema: 'cambió el texto' }), t1);
+    ok((await call('GET', '/api/reports', undefined, adm)).json.total === tot0, 'reenviar con cambios no aumenta el total de informes');
+    await call('POST', '/api/reports', Object.assign({}, rep, { id: '2026-11-02-borrar-1' }), t1);
+    ok((await call('DELETE', '/api/reports/2026-11-02-borrar-1', undefined, t1)).status === 403, 'un técnico no puede eliminar informes');
+    ok((await call('DELETE', '/api/reports/2026-11-02-borrar-1', undefined, adm)).status === 200, 'el admin elimina un informe');
+    ok((await call('GET', '/api/reports/2026-11-02-borrar-1/pdf', undefined, adm)).status === 404, 'el informe eliminado ya no existe');
+    ok((await call('GET', '/api/reports', undefined, adm)).json.total === tot0, 'el total vuelve al valor anterior');
     ok((await call('POST', '/api/reports', Object.assign({}, rep, { id: '2026-10-20-zzz999-1', fecha: '2026-10-20', cliente: 'Imaval', equipo: 'Rayos X' }), t2)).status === 201, 'técnico 2 sube otro informe');
     ok((await call('GET', '/api/reports', undefined, t1)).json.total === 2, 'técnico 1 ve los informes de todos los técnicos');
     r = await call('GET', '/api/reports', undefined, adm);

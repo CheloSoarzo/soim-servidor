@@ -144,3 +144,7 @@ Requiere Node.js 22.13 o superior.
 ADMIN_RUT=12.345.678-5 ADMIN_PASSWORD=ClaveTemporal1 node server.js
 ```
 Abra `http://localhost:3000`. Para correr la prueba automática del servidor: `node tools/selftest.js`.
+
+## Informes duplicados
+
+Descargar, compartir y WhatsApp envían el informe al servidor; el identificador depende del cliente, fecha, técnico, equipo, tipo y firmas, así que volver a exportar el mismo informe (incluso editado) **actualiza** el existente en vez de crear otro. Los duplicados antiguos se eliminan desde Admin → Informes → "Eliminar" (solo administrador): el PDF se mueve a `data/papelera/` y se puede recuperar a mano.

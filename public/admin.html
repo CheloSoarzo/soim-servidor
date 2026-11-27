@@ -184,7 +184,12 @@ async function search(reset){
       var c=el('td');
       var v=el('a','Ver');v.href='/api/reports/'+encodeURIComponent(r.id)+'/pdf';v.target='_blank';v.rel='noopener';
       var d=el('a','Descargar');d.href=v.href+'?download=1';d.style.marginLeft='10px';
-      c.appendChild(v);c.appendChild(d);tr.appendChild(c);$('rbody').appendChild(tr);
+      c.appendChild(v);c.appendChild(d);
+      var x=el('a','Eliminar');x.href='#';x.style.marginLeft='10px';x.style.color='#b3261e';
+      x.onclick=function(e){e.preventDefault();
+        if(!confirm('¿Eliminar este informe?\n\n'+r.fecha+' · '+r.cliente+' · '+(r.tecnico||'')+'\n\nEl PDF se mueve a la carpeta "papelera" del servidor.'))return;
+        api('DELETE','/api/reports/'+encodeURIComponent(r.id)).then(function(){tr.remove();$('rcount').textContent='Informe eliminado.'}).catch(function(er){$('rcount').textContent=er.message;$('rcount').className='msg err'})};
+      c.appendChild(x);tr.appendChild(c);$('rbody').appendChild(tr);
     });
     offset+=j.items.length;
     $('rcount').textContent=j.total?('Mostrando '+offset+' de '+j.total+' informes'):'No hay informes con esos filtros.';

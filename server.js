@@ -348,9 +348,17 @@ route('POST', '/api/reports', async ctx => {
   if (!cliente) throw new HttpError(400, 'Falta el cliente.');
   if (typeof b.pdf !== 'string' || !b.pdf) throw new HttpError(400, 'Falta el PDF.');
   const existing = qRepById.get(id);
-  if (existing) return send(ctx.res, 200, { ok: true, dup: true });
   const buf = Buffer.from(b.pdf, 'base64');
   if (buf.length < 100 || buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new HttpError(400, 'El archivo no es un PDF válido.');
+  if (existing) {
+    // el mismo informe enviado otra vez (p. ej. descargar y luego WhatsApp): se actualiza, no se duplica
+    if (existing.user_id !== u.id && u.role !== 'admin') return send(ctx.res, 200, { ok: true, dup: true });
+    const f0 = path.join(PDF_DIR, id + '.pdf'), t0 = f0 + '.' + process.pid + '.tmp';
+    fs.writeFileSync(t0, buf); fs.renameSync(t0, f0);
+    db.prepare('UPDATE reports SET fecha=?,cliente=?,tecnico=?,equipo=?,tipo=?,modelo=?,serie=?,problema=?,filename=?,size=? WHERE id=?')
+      .run(fecha, cliente, clean(b.tecnico, 100) || existing.tecnico, clean(b.equipo, 100), clean(b.tipo, 100), clean(b.modelo, 120), clean(b.serie, 80), clean(b.problema, 300), safeName(b.name, fecha), buf.length, id);
+    return send(ctx.res, 200, { ok: true, updated: true });
+  }
   if (buf.length > MAX_PDF) throw new HttpError(413, 'El PDF es demasiado grande (máximo 25 MB).');
   const file = path.join(PDF_DIR, id + '.pdf'), tmp = file + '.' + process.pid + '.tmp';
   fs.writeFileSync(tmp, buf); fs.renameSync(tmp, file);
@@ -359,6 +367,18 @@ route('POST', '/api/reports', async ctx => {
       .run(id, u.id, fecha, cliente, clean(b.tecnico, 100) || u.name, clean(b.equipo, 100), clean(b.tipo, 100), clean(b.modelo, 120), clean(b.serie, 80), clean(b.problema, 300), safeName(b.name, fecha + '_' + cliente), buf.length);
   } catch (e) { try { fs.unlinkSync(file); } catch (_) {} throw e; }
   send(ctx.res, 201, { ok: true });
+});
+
+route('DELETE', '/api/reports/:id', ctx => {
+  needAdmin(ctx);
+  if (!ID_RE.test(ctx.params.id)) throw new HttpError(404, 'No encontrado.');
+  const r = qRepById.get(ctx.params.id);
+  if (!r) throw new HttpError(404, 'No encontrado.');
+  const src = path.join(PDF_DIR, r.id + '.pdf'), trash = path.join(DATA_DIR, 'papelera');
+  fs.mkdirSync(trash, { recursive: true });
+  try { fs.renameSync(src, path.join(trash, r.id + '.pdf')); } catch (_) {}
+  db.prepare('DELETE FROM reports WHERE id=?').run(r.id);
+  send(ctx.res, 200, { ok: true });
 });
 
 function reportFilter(ctx) {

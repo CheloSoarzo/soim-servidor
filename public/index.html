@@ -533,7 +533,7 @@ async function flush(){
 async function sendCloud(r){
   if(!ME){say('PDF listo, pero debe iniciar sesión para enviarlo al servidor.',1);return}
   try{
-    var d=r.d,o={uid:ME.id,id:d.fecha+'-'+hs(JSON.stringify(d))+'-'+Date.now().toString(36),name:d.fecha+'_'+d.cliente.replace(/[^\w\-]+/g,'_')+'_'+(d.tec||'').replace(/[^\w\-]+/g,'_')+'_'+new Date().toTimeString().slice(0,5).replace(':','')+'.pdf',fecha:d.fecha,cliente:d.cliente,tecnico:d.tec,equipo:d.eq,tipo:d.tipo,modelo:xv(d,'modelo'),serie:xv(d,'serie'),problema:(d.prob||'').slice(0,300),pdf:await b64(r.blob)};
+    var d=r.d,o={uid:ME.id,id:d.fecha+'-'+hs(JSON.stringify([d.cliente,d.fecha,d.tec,d.eq,d.tipo,pads.s1.img(),pads.s2.img()])),name:d.fecha+'_'+d.cliente.replace(/[^\w\-]+/g,'_')+'_'+(d.tec||'').replace(/[^\w\-]+/g,'_')+'_'+new Date().toTimeString().slice(0,5).replace(':','')+'.pdf',fecha:d.fecha,cliente:d.cliente,tecnico:d.tec,equipo:d.eq,tipo:d.tipo,modelo:xv(d,'modelo'),serie:xv(d,'serie'),problema:(d.prob||'').slice(0,300),pdf:await b64(r.blob)};
     await qput(o);say('PDF listo. Enviando al servidor…');
     await flush();
     var quedo=(await qall()).some(function(x){return x.id===o.id});
