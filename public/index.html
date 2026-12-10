@@ -54,13 +54,18 @@
 <label for="dir">Dirección</label><input id="dir" autocomplete="off">
 <div class="row">
 <div><label for="fecha">Fecha</label><input id="fecha" type="date"></div>
-<div><label for="tipo">Tipo</label><select id="tipo"><option>Mantenimiento preventivo</option><option>Mantenimiento correctivo</option><option>Inspección</option><option>Instalación</option></select></div>
+<div><label for="tipo">Tipo</label><select id="tipo"><option>Mantenimiento preventivo</option><option>Mantenimiento correctivo</option><option>Inspección</option><option>Instalación</option><option>Desinstalación</option></select></div>
 </div>
 <label for="tec">Técnico</label><select id="tec"><option value="">Seleccione técnico…</option><option>Armando Soarzo</option><option>Diego Vega</option><option>Marcelo Soarzo</option><option>Matias Pastrian</option><option>Nicolas Paredes</option></select>
 <div id="svbox"></div>
 </div>
 
 <div class="card"><h2>Equipo</h2>
+<div id="eqregw" hidden>
+<label for="eqreg">Equipo registrado de este cliente</label><select id="eqreg"></select>
+<div id="eqmkw" hidden class="hint" style="margin:6px 0 10px">Complete abajo el tipo, la marca / modelo y el N° de serie, y luego <button type="button" class="s" id="eqmake">Crear equipo nuevo (queda por revisar)</button></div>
+<div id="eqreginfo" class="hint" style="margin:6px 0 10px"></div>
+</div>
 <label for="eq">Tipo de equipo</label>
 <select id="eq"><option value="">Seleccione…</option><option>Tomógrafo</option><option>Resonancia magnética</option><option>Rayos X</option><option>Rayos X portátil</option><option>Arco en C</option><option>Ecógrafo</option><option>Otro</option></select>
 <div id="eqbox"></div>
@@ -72,6 +77,7 @@
 <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px"><input id="cnew" placeholder="Agregar otra tarea…"><button type="button" id="cadd">Agregar</button></div>
 <label for="trab">Detalle del trabajo realizado</label><textarea id="trab"></textarea>
 <label for="mat">Materiales / repuestos</label><textarea id="mat" style="min-height:60px"></textarea>
+<label>Este informe incluye</label><div id="tagbox" style="display:flex;flex-wrap:wrap;gap:6px 18px"></div>
 </div>
 
 <div class="card"><h2>Fotos <span id="pcount" style="text-transform:none;letter-spacing:0"></span></h2>
@@ -114,7 +120,7 @@
 <label for="upmod">Modelo</label><input id="upmod" maxlength="120">
 <label for="upser">N.º de serie</label><input id="upser" maxlength="80">
 <label for="uptec">Técnico</label><input id="uptec" maxlength="100" placeholder="Quién realizó el servicio">
-<label for="uptip">Tipo de servicio</label><select id="uptip"><option value="">Seleccione…</option><option>Mantenimiento preventivo</option><option>Mantenimiento correctivo</option><option>Inspección</option><option>Instalación</option></select>
+<label for="uptip">Tipo de servicio</label><select id="uptip"><option value="">Seleccione…</option><option>Mantenimiento preventivo</option><option>Mantenimiento correctivo</option><option>Inspección</option><option>Instalación</option><option>Desinstalación</option></select>
 <label for="uppro">Resumen / problema</label><input id="uppro" maxlength="300">
 <div style="height:10px"></div>
 <button class="p" type="submit" id="upbtn" style="width:100%">Subir informe</button>
@@ -220,7 +226,7 @@ var SV={
  {k:'Resultado',t:'sel',o:['Conforme','Con observaciones']},
  {k:'Observaciones',t:'text',if:['Resultado','Con observaciones']}]
 };
-var X={},cur={eq:[],sv:[]};
+var X={},cur={eq:[],sv:[]},EQID='',TAGS=[];
 function mk(box,list){
   box.textContent='';var rows=[];
   function upd(){rows.forEach(function(r){var c=r.f.if;r.w.hidden=!!(c&&X[c[0]]!==c[1])})}
@@ -298,7 +304,7 @@ window.addEventListener('resize',function(){window.fitPads()});window.addEventLi
 document.querySelectorAll('[data-clear]').forEach(function(b){b.onclick=function(){pads[b.dataset.clear].clear()}});
 
 function say(t,bad){var m=$('msg');m.textContent=t;m.className=bad?'err':''}
-function data(){var o={};F.forEach(function(k){o[k]=$(k).value.trim()});o.x=extras();o.cu=CU.slice();o.ph=P;o.ck=ckItems().map(function(t){return [t,C[t]?1:0]});return o}
+function data(){var o={};F.forEach(function(k){o[k]=$(k).value.trim()});o.x=extras();o.cu=CU.slice();o.ph=P;o.ck=ckItems().map(function(t){return [t,C[t]?1:0]});o.eqid=EQID;o.tags=TAGS.slice();return o}
 
 // Fotos
 var P=[];
@@ -352,8 +358,8 @@ function render(){
     bs.appendChild(o);bs.appendChild(x);d.appendChild(t);d.appendChild(bs);L.appendChild(d);
   });
 }
-function tipoNorm(v){v=String(v||'').toLowerCase();if(!v)return '';if(/correct|repar|falla/.test(v))return 'Mantenimiento correctivo';if(/prevent|mantenc|manten/.test(v))return 'Mantenimiento preventivo';if(/inspec/.test(v))return 'Inspección';if(/instal/.test(v))return 'Instalación';return ''}
-function open_(r){F.forEach(function(k){$(k).value=r.d[k]||''});if(!$('tipo').value)$('tipo').value=tipoNorm(r.d.tipo)||'Mantenimiento preventivo';X={};(r.d.x||[]).forEach(function(p){X[p[0]]=p[1]});P=(r.d.ph||[]).slice();renderPh();C={};CU=(r.d.cu||[]).slice();(r.d.ck||[]).forEach(function(p){C[p[0]]=p[1]});refresh();pads.s1.clear();pads.s2.clear();pads.s1.load(r.s1);pads.s2.load(r.s2);lastAuto='';applyUser();window.scrollTo(0,0);say('Informe cargado.')}
+function tipoNorm(v){v=String(v||'').toLowerCase();if(!v)return '';if(/correct|repar|falla/.test(v))return 'Mantenimiento correctivo';if(/prevent|mantenc|manten/.test(v))return 'Mantenimiento preventivo';if(/inspec/.test(v))return 'Inspección';if(/desinstal/.test(v))return 'Desinstalación';if(/instal/.test(v))return 'Instalación';return ''}
+function open_(r){F.forEach(function(k){$(k).value=r.d[k]||''});if(!$('tipo').value)$('tipo').value=tipoNorm(r.d.tipo)||'Mantenimiento preventivo';X={};(r.d.x||[]).forEach(function(p){X[p[0]]=p[1]});P=(r.d.ph||[]).slice();renderPh();C={};CU=(r.d.cu||[]).slice();(r.d.ck||[]).forEach(function(p){C[p[0]]=p[1]});refresh();pads.s1.clear();pads.s2.clear();pads.s1.load(r.s1);pads.s2.load(r.s2);lastAuto='';EQID=r.d.eqid||'';TAGS=(r.d.tags||[]).slice();if(window.eqRestore)window.eqRestore();applyUser();window.scrollTo(0,0);say('Informe cargado.')}
 $('save').onclick=function(){
   var d=data();if(!d.cliente){say('Escriba el nombre del cliente.',1);return}
   var a=readAll();
@@ -484,7 +490,7 @@ function hs(t){var h=5381;for(var i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i)
 function b64(blob){return new Promise(function(res,rej){var f=new FileReader();f.onload=function(){res(String(f.result).split(',')[1])};f.onerror=rej;f.readAsDataURL(blob)})}
 function mine(all){return all.filter(function(x){return ME&&x.uid===ME.id})}
 async function post(o){
-  var r=await fetch('/api/reports',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:o.id,name:o.name,fecha:o.fecha,cliente:o.cliente,tecnico:o.tecnico,equipo:o.equipo,tipo:o.tipo,modelo:o.modelo,serie:o.serie,problema:o.problema,pdf:o.pdf})});
+  var r=await fetch('/api/reports',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:o.id,name:o.name,fecha:o.fecha,cliente:o.cliente,tecnico:o.tecnico,equipo:o.equipo,tipo:o.tipo,modelo:o.modelo,serie:o.serie,problema:o.problema,equipment_id:o.equipment_id||null,tags:o.tags||[],pdf:o.pdf})});
   if(r.status===401){var e=new Error('sesión vencida');e.auth=1;throw e}
   var j={};try{j=await r.json()}catch(_){}
   if(!r.ok||!j.ok){var er=new Error(j.error||('error '+r.status));er.fatal=r.status>=400&&r.status<500;throw er}
@@ -533,7 +539,7 @@ async function flush(){
 async function sendCloud(r){
   if(!ME){say('PDF listo, pero debe iniciar sesión para enviarlo al servidor.',1);return}
   try{
-    var d=r.d,o={uid:ME.id,id:d.fecha+'-'+hs(JSON.stringify([d.cliente,d.fecha,d.tec,d.eq,d.tipo,pads.s1.img(),pads.s2.img()])),name:d.fecha+'_'+d.cliente.replace(/[^\w\-]+/g,'_')+'_'+(d.tec||'').replace(/[^\w\-]+/g,'_')+'_'+new Date().toTimeString().slice(0,5).replace(':','')+'.pdf',fecha:d.fecha,cliente:d.cliente,tecnico:d.tec,equipo:d.eq,tipo:d.tipo,modelo:xv(d,'modelo'),serie:xv(d,'serie'),problema:(d.prob||'').slice(0,300),pdf:await b64(r.blob)};
+    var d=r.d,o={uid:ME.id,id:d.fecha+'-'+hs(JSON.stringify([d.cliente,d.fecha,d.tec,d.eq,d.tipo,pads.s1.img(),pads.s2.img()])),name:d.fecha+'_'+d.cliente.replace(/[^\w\-]+/g,'_')+'_'+(d.tec||'').replace(/[^\w\-]+/g,'_')+'_'+new Date().toTimeString().slice(0,5).replace(':','')+'.pdf',fecha:d.fecha,cliente:d.cliente,tecnico:d.tec,equipo:d.eq,tipo:d.tipo,modelo:xv(d,'modelo'),serie:xv(d,'serie'),problema:(d.prob||'').slice(0,300),equipment_id:d.eqid||null,tags:d.tags||[],pdf:await b64(r.blob)};
     await qput(o);say('PDF listo. Enviando al servidor…');
     await flush();
     var quedo=(await qall()).some(function(x){return x.id===o.id});
@@ -543,6 +549,98 @@ async function sendCloud(r){
   }catch(e){say('PDF listo, pero no se pudo preparar el envío: '+(e&&e.message||e),1)}
 }
 $('retry').onclick=async function(){say('Enviando pendientes…');await flush();say(($('pend').hidden)?'Todo enviado al servidor ✓':'Siguen pendientes: '+(lastErr||'sin conexión'),!$('pend').hidden)};
+
+
+// ---- Equipos registrados (QR): elegir el equipo del cliente y etiquetas del informe
+(function(){
+  var TAGL=[['repuestos','Cambio de repuestos'],['software','Actualización de software'],['diagnostico','Diagnóstico']];
+  var tb=$('tagbox');
+  TAGL.forEach(function(t){
+    var l=document.createElement('label');l.style.cssText='display:flex;gap:8px;align-items:center;margin:0;font-weight:400';
+    var c=document.createElement('input');c.type='checkbox';c.style.cssText='width:auto;min-height:0';c.dataset.t=t[0];
+    c.onchange=function(){var i=TAGS.indexOf(t[0]);if(c.checked&&i<0)TAGS.push(t[0]);if(!c.checked&&i>=0)TAGS.splice(i,1)};
+    l.appendChild(c);l.appendChild(document.createTextNode(t[1]));tb.appendChild(l);
+  });
+  function paintTags(){tb.querySelectorAll('input').forEach(function(c){c.checked=TAGS.indexOf(c.dataset.t)>=0})}
+  var CL=[],EQS=[];
+  function nn(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim()}
+  function jget(k){try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}}
+  function jset(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+  async function get(u){var r=await fetch(u,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw new Error(String(r.status));return r.json()}
+  var EQMAP=function(t){t=nn(t);return /tom/.test(t)?'Tomógrafo':/reson/.test(t)?'Resonancia magnética':/rayos/.test(t)?'Rayos X':/arco/.test(t)?'Arco en C':/ecog/.test(t)?'Ecógrafo':'Otro'};
+  var TOSRV={'Tomógrafo':'Tomógrafo (TAC)','Resonancia magnética':'Resonador magnético','Rayos X':'Equipo de rayos X','Rayos X portátil':'Equipo de rayos X','Arco en C':'Arco en C','Ecógrafo':'Ecógrafo','Otro':'Otro'};
+  function label(e){return e.codigo+' · '+[e.tipo,[e.fabricante,e.modelo].filter(Boolean).join(' ')].filter(Boolean).join(' ')+(e.serie?' · S/N '+e.serie:'')}
+  function paintSel(){
+    var s=$('eqreg');s.textContent='';
+    var o=document.createElement('option');o.value='';o.textContent=EQS.length?'Elegir equipo registrado…':'Este cliente aún no tiene equipos registrados';s.appendChild(o);
+    EQS.forEach(function(e){var x=document.createElement('option');x.value=String(e.id);x.textContent=label(e);s.appendChild(x)});
+    var n=document.createElement('option');n.value='__new';n.textContent='➕ Equipo nuevo (queda por revisar)';s.appendChild(n);
+    s.value=EQID&&EQS.some(function(e){return String(e.id)===String(EQID)})?String(EQID):'';
+    info();
+  }
+  function info(){
+    var v=$('eqreg').value;$('eqmkw').hidden=v!=='__new';
+    var e=EQS.filter(function(x){return String(x.id)===v})[0];
+    $('eqreginfo').textContent=e?'Este informe se agregará al historial de '+e.codigo+'.':(v==='__new'?'':'Si no elige uno, el informe se asocia solo cuando el N° de serie coincide con un equipo registrado.');
+  }
+  async function loadFor(name){
+    EQS=[];EQID=EQID||'';
+    if(!name||!ME||ME.role==='cliente'){$('eqregw').hidden=true;return}
+    $('eqregw').hidden=false;
+    var c;
+    try{CL=(await get('/api/clients')).items;jset('soim-eq-clients',CL)}catch(e){CL=jget('soim-eq-clients')||[]}
+    c=CL.filter(function(x){return nn(x.nombre)===nn(name)})[0];
+    if(c){
+      try{EQS=(await get('/api/equipment?client_id='+c.id)).items;jset('soim-eq-'+c.id,EQS)}catch(e){EQS=jget('soim-eq-'+c.id)||[]}
+    }
+    paintSel();
+  }
+  window.eqInit=async function(){
+    paintTags();
+    var m=/[?&]eq=([A-Z0-9]+)/i.exec(location.search);
+    if(m){
+      try{
+        var j=await get('/api/equipment/by-public/'+m[1]),e=j.equipo,c=$('cliente');
+        var has=Array.prototype.some.call(c.options,function(o){return nn(o.value||o.text)===nn(e.cliente)});
+        if(!has){var o=document.createElement('option');o.textContent=e.cliente;c.appendChild(o)}
+        Array.prototype.forEach.call(c.options,function(o){if(nn(o.value||o.text)===nn(e.cliente))c.value=o.value||o.text});
+        c.onchange&&c.onchange();EQID=String(e.id);await loadFor(c.value);pick(String(e.id));
+        history.replaceState(null,'',location.pathname);
+        try{sessionStorage.setItem('soim-mode','new')}catch(_){}if(window.soimMode)window.soimMode('keep');
+      }catch(x){}
+    }else if($('cliente').value)loadFor($('cliente').value);
+  };
+  window.eqRestore=function(){paintTags();loadFor($('cliente').value)};
+  function pick(id){
+    var e=EQS.filter(function(x){return String(x.id)===String(id)})[0];
+    if(!e){EQID='';info();return}
+    EQID=String(e.id);$('eq').value=EQMAP(e.tipo);
+    X['Marca / modelo']=[e.fabricante,e.modelo].filter(Boolean).join(' ');X['N° de serie']=e.serie||'';
+    refresh();$('eqreg').value=EQID;info();
+  }
+  $('eqreg').onchange=function(){
+    var v=this.value;
+    if(v==='__new'){EQID='';info();return}
+    if(!v){EQID='';info();return}
+    pick(v);
+  };
+  $('cliente').addEventListener('change',function(){EQID='';loadFor(this.value)});
+  $('eqmake').onclick=async function(){
+    var b=this,cl=$('cliente').value,tipo=$('eq').value;
+    var mod=(X['Marca / modelo']||'').trim(),ser=(X['N° de serie']||'').trim();
+    if(!cl){alert('Primero elija el cliente.');return}
+    if(!tipo||(!mod&&!ser)){alert('Elija el tipo de equipo y escriba la marca / modelo o el N° de serie.');return}
+    b.disabled=true;
+    try{
+      var r=await fetch('/api/equipment',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({cliente_nombre:cl,tipo:TOSRV[tipo]||'Otro',modelo:mod,serie:ser})});
+      var j={};try{j=await r.json()}catch(e){}
+      if(!r.ok)throw new Error(j.error||('Error '+r.status));
+      await loadFor(cl);pick(String(j.id));
+      say('Equipo '+j.codigo+' creado. Queda "por revisar" hasta que SOIM complete su ficha.');
+    }catch(e){alert(e.message==='Failed to fetch'?'Sin conexión: el equipo nuevo se puede crear cuando haya internet.':e.message)}
+    b.disabled=false;
+  };
+})();
 
 // ---- Ingreso con RUT y contraseña
 function applyUser(){
@@ -563,6 +661,7 @@ function afterLogin(offline,resume){
   $('login').hidden=true;$('lpw').value='';
   $('uname').textContent=ME.name;$('ubar').hidden=false;$('adminlink').hidden=ME.role!=='admin';
   applyUser();pending();sent();if(!offline)flush();
+  if(window.eqInit)window.eqInit();
   if(window.soimMode)window.soimMode((offline||resume)?'keep':'ask');
 }
 function remember(){try{localStorage.setItem('soim-me',JSON.stringify(ME))}catch(e){}}
