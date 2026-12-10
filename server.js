@@ -10,6 +10,7 @@ const sec = require('./lib/security');
 const { extractFields } = require('./lib/pdffields');
 const { scanReceipt } = require('./lib/receipt');
 const { writeZip } = require('./lib/zip');
+const equipos = require('./lib/equipos');
 
 // ------------------------------------------------------------------ configuración
 const PROD = process.env.NODE_ENV === 'production';
@@ -128,6 +129,12 @@ CREATE INDEX IF NOT EXISTS ix_funds_user ON funds(user_id);
   const cols = db.prepare('PRAGMA table_info(reports)').all().map(c => c.name);
   for (const c of ['modelo', 'serie', 'problema']) if (!cols.includes(c)) db.exec('ALTER TABLE reports ADD COLUMN ' + c + ' TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS ix_reports_cliente ON reports(cliente)');
+})();
+// Equipos con QR: migración aditiva (respaldo previo automático si ya hay datos)
+(function migrateEquipos() {
+  const r = equipos.migrate(db, DATA_DIR);
+  if (r.backup) console.log('[migración] Respaldo previo creado: ' + r.backup);
+  equipos.linkClientUsers(db);
 })();
 
 
