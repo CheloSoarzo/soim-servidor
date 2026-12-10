@@ -411,6 +411,7 @@ route('DELETE', '/api/reports/:id', ctx => {
   fs.mkdirSync(trash, { recursive: true });
   try { fs.renameSync(src, path.join(trash, r.id + '.pdf')); } catch (_) {}
   db.prepare('DELETE FROM reports WHERE id=?').run(r.id);
+  equipos.audit(db, ctx.user.id, 'eliminar_informe', 'informe', r.id, { cliente: r.cliente, fecha: r.fecha, equipo_id: r.equipment_id });
   send(ctx.res, 200, { ok: true });
 });
 
@@ -908,6 +909,24 @@ route('GET', '/api/equipment/by-public/:pid', ctx => {
   send(ctx.res, 200, { equipo: eqView(e, ctx.user), informes, rol: ctx.user.role });
 });
 
+
+route('GET', '/api/audit', ctx => {
+  needAdmin(ctx);
+  const q = ctx.query, w = [], p = [];
+  if (['equipo', 'cliente', 'informe'].includes(q.entidad)) { w.push('a.entidad=?'); p.push(q.entidad); }
+  if (clean(q.accion, 40)) { w.push('a.accion=?'); p.push(clean(q.accion, 40)); }
+  if (DATE_RE.test(q.desde || '')) { w.push('a.created_at>=?'); p.push(q.desde + ' 00:00:00'); }
+  if (DATE_RE.test(q.hasta || '')) { w.push('a.created_at<=?'); p.push(q.hasta + ' 23:59:59'); }
+  const t = clean(q.q, 100);
+  if (t) { w.push("(a.detalle LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\' OR e.codigo LIKE ? ESCAPE '\\')"); p.push(likeEsc(t), likeEsc(t), likeEsc(t)); }
+  const where = w.length ? 'WHERE ' + w.join(' AND ') : '';
+  const from = "FROM audit_log a LEFT JOIN users u ON u.id=a.user_id LEFT JOIN equipment e ON a.entidad='equipo' AND e.id=CAST(a.entidad_id AS INTEGER) ";
+  const limit = Math.min(500, Math.max(1, +q.limit || 100)), offset = Math.max(0, +q.offset || 0);
+  const total = db.prepare('SELECT COUNT(*) n ' + from + where).get(...p).n;
+  const items = db.prepare('SELECT a.id,a.created_at,a.accion,a.entidad,a.entidad_id,a.detalle,u.name AS usuario,e.codigo ' + from + where + ' ORDER BY a.id DESC LIMIT ? OFFSET ?').all(...p, limit, offset);
+  send(ctx.res, 200, { total, items });
+});
+
 route('GET', '/api/equipment/meta', ctx => { needUser(ctx); send(ctx.res, 200, { tipos: equipos.TIPOS, estados: equipos.ESTADOS }); });
 
 route('GET', '/api/equipment/import', ctx => {
@@ -920,11 +939,14 @@ route('GET', '/api/equipment/import', ctx => {
 });
 route('POST', '/api/equipment/import', ctx => {
   const me = needAdmin(ctx);
-  send(ctx.res, 200, Object.assign({ ok: true }, equipos.applyImport(db, me.id)));
+  const r = equipos.applyImport(db, me.id);
+  equipos.audit(db, me.id, 'importacion', 'equipo', null, r);
+  send(ctx.res, 200, Object.assign({ ok: true }, r));
 });
 
 route('GET', '/api/equipment.csv', ctx => {
-  needAdmin(ctx);
+  const me = needAdmin(ctx);
+  equipos.audit(db, me.id, 'exportar_inventario', 'equipo', null, null);
   const rows = db.prepare(EQ_SELECT + 'ORDER BY c.nombre COLLATE NOCASE, e.codigo').all();
   const head = ['Código', 'Cliente', 'Servicio', 'Ubicación', 'Tipo', 'Fabricante', 'Modelo', 'N° serie', 'Estado', 'Último preventivo', 'Frecuencia (meses)', 'Próximo preventivo', 'Situación preventivo', 'Informes', 'Por revisar', 'Observaciones', 'URL del QR'];
   const lines = [head.map(csvCell).join(';')];
@@ -940,6 +962,7 @@ function sendLabels(ctx, ids) {
   if (!items.length) throw new HttpError(404, 'No hay equipos para imprimir.');
   if (items.length > 300) throw new HttpError(400, 'Máximo 300 etiquetas por archivo.');
   const kind = ctx.query.tipo === 'svg' ? 'svg' : 'pdf';
+  equipos.audit(db, ctx.user.id, 'descargar_etiqueta', 'equipo', items.length === 1 ? items[0].id : null, { formato: fmt, cantidad: items.length, codigos: items.slice(0, 20).map(i => i.codigo) });
   if (kind === 'svg') {
     if (items.length !== 1 || !etiquetas.FORMATOS[fmt]) throw new HttpError(400, 'El SVG es de una sola etiqueta.');
     return send(ctx.res, 200, Buffer.from(etiquetas.labelSvg(items[0], fmt), 'utf8'), { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Content-Disposition': 'attachment; filename="' + items[0].codigo + '.svg"', 'Cache-Control': 'private, no-store' });

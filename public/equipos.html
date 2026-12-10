@@ -53,7 +53,7 @@ td.chk,th.chk{width:36px}
 <div class="who"><span id="who"></span><a href="index.html">Ir a la app</a><span id="adl" hidden><a href="admin.html">Panel</a></span><button class="s" id="logout" type="button">Salir</button></div>
 </div>
 
-<div class="tabs" id="tabs"><button id="tb-list" class="on" type="button">Equipos</button><button id="tb-cli" type="button" hidden>Clientes</button><button id="tb-imp" type="button" hidden>Importar desde informes</button></div>
+<div class="tabs" id="tabs"><button id="tb-list" class="on" type="button">Equipos</button><button id="tb-cli" type="button" hidden>Clientes</button><button id="tb-imp" type="button" hidden>Importar desde informes</button><button id="tb-aud" type="button" hidden>Auditoría</button></div>
 
 <section id="sec-list">
 <div class="chips" id="chips"></div>
@@ -163,6 +163,22 @@ td.chk,th.chk{width:36px}
 </div>
 </section>
 
+<section id="sec-aud" hidden>
+<div class="card">
+<h2>Registro de actividad</h2>
+<div class="grid">
+<div><label for="aq">Buscar</label><input id="aq" placeholder="código, usuario o detalle…"></div>
+<div><label for="aen">Sobre</label><select id="aen"><option value="">Todo</option><option value="equipo">Equipos</option><option value="cliente">Clientes</option><option value="informe">Informes</option></select></div>
+<div><label for="ad">Desde</label><input id="ad" type="date"></div>
+<div><label for="ah">Hasta</label><input id="ah" type="date"></div>
+</div>
+<div class="bar"><button class="p" id="ago2" type="button">Buscar</button></div>
+<div id="acount" class="msg"></div>
+<div class="scroll"><table><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Equipo</th><th>Detalle</th></tr></thead><tbody id="abody"></tbody></table></div>
+<div class="bar"><button id="amore" type="button" hidden>Cargar más</button></div>
+</div>
+</section>
+
 <section id="sec-imp" hidden>
 <div class="card">
 <h2>Importar equipos desde los informes</h2>
@@ -203,7 +219,7 @@ var isAdmin=function(){return ME&&ME.role==='admin'};
 function showLogin(msg){$('app').hidden=true;$('login').hidden=false;$('lmsg').textContent=msg||'';$('lpw').value=''}
 async function enter(){
   $('login').hidden=true;$('app').hidden=false;$('who').textContent=ME.name;
-  $('adl').hidden=!isAdmin();$('tb-cli').hidden=!isAdmin();$('tb-imp').hidden=!isAdmin();$('fcsv').hidden=!isAdmin();
+  $('adl').hidden=!isAdmin();$('tb-cli').hidden=!isAdmin();$('tb-imp').hidden=!isAdmin();$('tb-aud').hidden=!isAdmin();$('fcsv').hidden=!isAdmin();
   try{META=await api('GET','/api/equipment/meta')}catch(e){}
   fillSel($('fe'),META.estados.map(function(x){return{v:x,t:EST[x]||x}}),'Todos');
   await loadClients();await loadList();
@@ -225,14 +241,15 @@ $('logout').onclick=async function(){try{await api('POST','/api/logout')}catch(e
 
 // ---------- navegación
 function show(which){
-  ['list','det','new','cli','imp'].forEach(function(k){$('sec-'+k).hidden=k!==which});
-  var t={list:'tb-list',det:'tb-list',new:'tb-list',cli:'tb-cli',imp:'tb-imp'}[which];
-  ['tb-list','tb-cli','tb-imp'].forEach(function(i){$(i).className=i===t?'on':''});
+  ['list','det','new','cli','imp','aud'].forEach(function(k){$('sec-'+k).hidden=k!==which});
+  var t={list:'tb-list',det:'tb-list',new:'tb-list',cli:'tb-cli',imp:'tb-imp',aud:'tb-aud'}[which];
+  ['tb-list','tb-cli','tb-imp','tb-aud'].forEach(function(i){$(i).className=i===t?'on':''});
   window.scrollTo(0,0);
 }
 $('tb-list').onclick=function(){show('list');loadList()};
 $('tb-cli').onclick=function(){show('cli');renderClients()};
 $('tb-imp').onclick=function(){show('imp')};
+$('tb-aud').onclick=function(){show('aud');loadAud(true)};
 $('dback').onclick=$('nback').onclick=function(){show('list');loadList()};
 
 // ---------- clientes
@@ -411,6 +428,22 @@ $('nf').onsubmit=async function(ev){
     $('nf').reset();openDet(j.id);
   }catch(e){m.className='msg err';m.textContent=e.message}
 };
+
+// ---------- auditoría
+var AOFF=0,ACT={editar:'Edición',crear:'Alta',importar:'Importado',importacion:'Importación',fusionar:'Fusión de clientes',asociar_informe:'Informe asociado',desasociar_informe:'Informe desasociado',
+  preventivo_registrado:'Preventivo registrado',descargar_etiqueta:'Etiqueta descargada',exportar_inventario:'Inventario exportado',eliminar_informe:'Informe eliminado'};
+async function loadAud(reset){
+  if(reset){AOFF=0;$('abody').textContent=''}
+  var p=new URLSearchParams();if($('aq').value.trim())p.set('q',$('aq').value.trim());if($('aen').value)p.set('entidad',$('aen').value);
+  if($('ad').value)p.set('desde',$('ad').value);if($('ah').value)p.set('hasta',$('ah').value);p.set('limit','100');p.set('offset',String(AOFF));
+  try{
+    var j=await api('GET','/api/audit?'+p.toString());
+    j.items.forEach(function(a){var tr=el('tr');tr.appendChild(td(a.created_at,'n'));tr.appendChild(td(a.usuario||'—'));tr.appendChild(td(ACT[a.accion]||a.accion));tr.appendChild(td(a.codigo||'—'));tr.appendChild(td(auditTxt(a.detalle),'wrap'));$('abody').appendChild(tr)});
+    AOFF+=j.items.length;$('acount').textContent=j.total?('Mostrando '+AOFF+' de '+j.total):'No hay actividad con esos filtros.';$('amore').hidden=AOFF>=j.total;
+  }catch(e){$('acount').textContent=e.message}
+}
+$('ago2').onclick=function(){loadAud(true)};$('amore').onclick=function(){loadAud(false)};
+$('aq').addEventListener('keydown',function(e){if(e.key==='Enter')loadAud(true)});
 
 // ---------- importación
 $('iprev').onclick=async function(){

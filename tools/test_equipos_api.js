@@ -136,6 +136,28 @@ async function login(rut, pw, newpw) {
     r = await call('GET', '/api/reports?equipo_id=' + eAl.id, undefined, cOs);
     ok(r.json.total === 0, 'cliente no ve informes de equipos ajenos filtrando por equipo');
     ok((await call('GET', '/pagina-inexistente')).status === 404 && (await call('GET', '/e/' + pidOs)).status === 200, 'la ruta /e/<código> sirve la página');
+
+    // ---- etapa 5: auditoría y aislamiento
+    r = await call('GET', '/api/audit', undefined, adm);
+    ok(r.status === 200 && r.json.total > 5, 'auditoría con actividad registrada');
+    const acciones = new Set(r.json.items.map(i => i.accion));
+    ok(['crear', 'editar', 'importar', 'descargar_etiqueta', 'preventivo_registrado'].every(a => acciones.has(a)), 'quedan registradas altas, ediciones, importación, etiquetas y preventivos');
+    ok((await call('GET', '/api/audit?entidad=equipo&q=SOIM-0000', undefined, adm)).json.total > 0, 'auditoría filtra por entidad y texto');
+    ok((await call('GET', '/api/audit', undefined, tec)).status === 403 && (await call('GET', '/api/audit', undefined, cOs)).status === 403, 'auditoría solo para administradores');
+    await call('DELETE', '/api/reports/r6', undefined, adm);
+    ok((await call('GET', '/api/audit?entidad=informe', undefined, adm)).json.items.some(i => i.accion === 'eliminar_informe'), 'eliminar un informe queda auditado');
+    const anon = [['GET', '/api/equipment'], ['GET', '/api/equipment/1'], ['GET', '/api/equipment/1/label'], ['GET', '/api/equipment/labels?ids=1'], ['GET', '/api/equipment.csv'],
+      ['GET', '/api/equipment/import'], ['POST', '/api/equipment/import'], ['POST', '/api/equipment'], ['PATCH', '/api/equipment/1'], ['GET', '/api/clients'], ['POST', '/api/clients'],
+      ['PATCH', '/api/clients/1'], ['POST', '/api/clients/1/merge'], ['GET', '/api/audit'], ['PUT', '/api/reports/r1/equipment'], ['GET', '/api/equipment/by-public/AAAAAAAAAA'], ['GET', '/api/equipment/meta']];
+    for (const [m, u] of anon) { const x = await call(m, u, m === 'GET' ? undefined : {}); if (x.status !== 401) ok(false, 'sin sesión ' + m + ' ' + u + ' → ' + x.status); else ok(true, ''); }
+    const adminOnly = [['GET', '/api/equipment.csv'], ['GET', '/api/equipment/import'], ['POST', '/api/equipment/import'], ['PATCH', '/api/equipment/' + eOs.id], ['POST', '/api/clients'], ['PATCH', '/api/clients/' + idOs], ['POST', '/api/clients/' + idOs + '/merge'], ['PUT', '/api/reports/r1/equipment']];
+    for (const [m, u] of adminOnly) for (const [who, ck] of [['cliente', cOs], ['técnico', tec]]) { const x = await call(m, u, m === 'GET' ? undefined : {}, ck); ok(x.status === 403, who + ' no puede ' + m + ' ' + u + ' (' + x.status + ')'); }
+    ok((await call('GET', "/api/equipment?q=' OR 1=1 --", undefined, cOs)).json.items.length === 0, 'inyección SQL en la búsqueda no devuelve nada');
+    ok((await call('GET', '/api/equipment?client_id=' + idAl, undefined, cOs)).json.items.every(e => e.client_id !== idAl), 'cliente no puede pedir otro client_id');
+    r = await call('GET', '/api/equipment?q=%25', undefined, cOs);
+    ok(r.json.items.length === 0, 'el comodín % se trata como texto');
+    let lim = 0; for (let i = 0; i < 130; i++) lim = (await call('GET', '/api/public/equipment/AAAAAAAAAA')).status;
+    ok(lim === 429, 'la consulta pública se limita tras muchas peticiones (429)');
   } catch (e) { fail++; console.log('error inesperado', e); }
   srv.kill('SIGTERM');
   console.log(pass + ' correctas, ' + fail + ' con fallo');

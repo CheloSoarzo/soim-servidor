@@ -148,3 +148,29 @@ Abra `http://localhost:3000`. Para correr la prueba automática del servidor: `n
 ## Informes duplicados
 
 Descargar, compartir y WhatsApp envían el informe al servidor; el identificador depende del cliente, fecha, técnico, equipo, tipo y firmas, así que volver a exportar el mismo informe (incluso editado) **actualiza** el existente en vez de crear otro. Los duplicados antiguos se eliminan desde Admin → Informes → "Eliminar" (solo administrador): el PDF se mueve a `data/papelera/` y se puede recuperar a mano.
+
+## Equipos con QR
+
+Cada equipo médico tiene una ficha, un código interno (`SOIM-000123`) y un QR permanente que apunta a `https://informes.soim.cl/e/<código aleatorio>`. No usa NFC, apps aparte ni servicios externos: el QR se genera en el propio servidor y en el navegador (`public/qr.js`).
+
+**Pantallas**
+- `/equipos` (personal de SOIM): lista con búsqueda y filtros (vencidos, por vencer, sin programar, por revisar), ficha con QR y etiquetas, historial de informes, clientes, importación y auditoría. Los técnicos ven y dan de alta equipos (quedan «por revisar»); solo el administrador edita, fusiona clientes, importa y exporta.
+- `/e/<código>` (la que abre el QR): sin sesión muestra solo código, tipo, modelo y contactos de SOIM. Con sesión, el personal ve la ficha completa y el cliente dueño ve sus datos e informes (sin observaciones internas). Un cliente nunca ve equipos de otro.
+- Portal del cliente: pestaña «Equipos» con sus equipos registrados y el próximo preventivo.
+- Informe: al elegir el cliente aparece «Equipo registrado»; el informe se asocia al equipo (o solo, si la serie coincide) y un preventivo actualiza el último y el próximo preventivo.
+
+**Etiquetas**: PDF, PNG y SVG de 50×50 y 70×50 mm, y hojas A4 (15 de 50×50 o 10 de 70×50). El texto de la dirección web sale de `LABEL_WEB_TEXT` (por defecto `informes.soim.cl`) y la URL del QR de `PUBLIC_BASE_URL`.
+
+**Contactos de la página pública**: Armando y Marcelo Soarzo. Se pueden cambiar con la variable `CONTACTOS_JSON` en `.env`, por ejemplo `[{"nombre":"Armando Soarzo","tel":"+56990017155"}]`.
+
+### Primer arranque con esta versión
+1. `cd /opt/soim && git fetch && git checkout feature/equipos-qr` (o `git pull` en `main` cuando se haya unido).
+2. `docker compose up -d --build`. Al arrancar, el servidor **copia la base a `data/respaldos/`** antes de agregar las tablas nuevas (solo agrega; no modifica informes ni PDF).
+3. Entre a `/equipos` como administrador → «Importar desde informes» → «Ver qué se importaría» → «Importar ahora». Crea los clientes y equipos a partir de los informes (por cliente y número de serie exactos) y los deja «por revisar».
+4. Revise cada ficha, marque la frecuencia del preventivo y descargue las etiquetas.
+
+### Volver atrás
+Las tablas nuevas son aditivas, así que la versión anterior abre la misma base sin problemas (probado). Basta `git checkout main && docker compose up -d --build`. Para restaurar la base tal como estaba, copie el archivo de `data/respaldos/` sobre `data/soim.db` con el servidor detenido.
+
+### Pruebas
+`node tools/test_equipos.js` (modelo e importación), `node tools/test_equipos_api.js` (permisos y aislamiento entre clientes), `node tools/selftest.js` (sistema completo). Con 3.000 equipos y 8.000 informes, la lista responde en ~60 ms y 300 etiquetas en una hoja en ~0,2 s.
