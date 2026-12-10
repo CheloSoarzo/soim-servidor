@@ -967,7 +967,8 @@ route('GET', '/api/equipment/:id', ctx => {
 route('POST', '/api/equipment', async ctx => {
   const me = needStaff(ctx);
   const b = await readJson(ctx.req);
-  const client_id = +b.client_id;
+  let client_id = +b.client_id;
+  if (!client_id && b.cliente_nombre) client_id = equipos.getOrCreateClient(db, clean(b.cliente_nombre, 150)) || 0; // nombre de la lista de clientes de la app
   if (!db.prepare('SELECT 1 FROM clients WHERE id=? AND activo=1').get(client_id)) throw new HttpError(400, 'Elija el cliente.');
   let f = eqFields(b);
   if (me.role !== 'admin') { // técnico en terreno: datos mínimos, queda por revisar

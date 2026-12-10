@@ -92,7 +92,7 @@ function qs(){
   var p=new URLSearchParams();
   var q=$('fq').value.trim();if(q)p.set('q',q);
   if($('fd').value)p.set('desde',$('fd').value);if($('fh').value)p.set('hasta',$('fh').value);
-  if(EQ){p.set('equipo',EQ.equipo);if(EQ.serie)p.set('serie',EQ.serie)}
+  if(EQ&&EQ.id)p.set('equipo_id',EQ.id);else if(EQ){p.set('equipo',EQ.equipo);if(EQ.serie)p.set('serie',EQ.serie)}
   return p.toString();
 }
 function card(r){
@@ -122,13 +122,31 @@ $('fgo').onclick=function(){search(true)};
 $('more').onclick=function(){search(false)};
 $('fclr').onclick=function(){$('fq').value=$('fd').value=$('fh').value='';setEq(null);search(true)};
 $('fq').addEventListener('keydown',function(e){if(e.key==='Enter')search(true)});
-function setEq(e){EQ=e;$('eqchip').hidden=!e;if(e)$('eqchipt').textContent='Equipo: '+[e.equipo,e.serie&&'serie '+e.serie].filter(Boolean).join(' · ')}
+function setEq(e){EQ=e;$('eqchip').hidden=!e;if(e)$('eqchipt').textContent='Equipo: '+(e.label||[e.equipo,e.serie&&'serie '+e.serie].filter(Boolean).join(' · '))}
 $('eqclr').onclick=function(){setEq(null);search(true)};
 
+var EST={operativo:'Operativo',con_observaciones:'Con observaciones',fuera_de_servicio:'Fuera de servicio',baja:'De baja'};
+var PST={vencido:'Vencido',por_vencer:'Por vencer',al_dia:'Al día',sin_programar:'Sin programar'};
 async function loadEq(){
   $('ecount').textContent='Cargando…';$('ecount').className='msg';
   try{
-    var j=await api('GET','/api/equipos'),box=$('elist');box.textContent='';
+    var reg=await api('GET','/api/equipment'),box=$('elist');box.textContent='';
+    if(reg.items.length){
+      reg.items.forEach(function(x){
+        var c=el('div',null,'rep');
+        var h=el('div',null,'rep-h');h.appendChild(el('b',x.tipo||'Equipo'));h.appendChild(el('span',EST[x.estado]||x.estado,'tag'));c.appendChild(h);
+        var m=[[x.fabricante,x.modelo].filter(Boolean).join(' '),x.serie&&'Serie '+x.serie,x.codigo].filter(Boolean).join(' · ');if(m)c.appendChild(el('div',m,'hint'));
+        var u=[x.servicio,x.ubicacion].filter(Boolean).join(' · ');if(u)c.appendChild(el('div',u,'rep-p'));
+        var pv=x.proximo_prev?'Próximo mantenimiento preventivo: '+fdate(x.proximo_prev)+(x.prev_estado==='vencido'?' (vencido)':''):(x.ultimo_prev?'Último preventivo: '+fdate(x.ultimo_prev):'');
+        if(pv)c.appendChild(el('div',pv,'rep-p'));
+        c.appendChild(el('div',x.informes+(x.informes===1?' informe':' informes')+(x.ultimo_informe?' · último servicio: '+fdate(x.ultimo_informe):''),'rep-p'));
+        var b=el('div',null,'bar'),k=el('button','Ver historial','s');k.type='button';
+        k.onclick=function(){setEq({id:x.id,label:[x.tipo,x.codigo].filter(Boolean).join(' · ')});tab('rep');search(true)};
+        b.appendChild(k);c.appendChild(b);box.appendChild(c);
+      });
+      $('ecount').textContent='';return;
+    }
+    var j=await api('GET','/api/equipos');
     j.items.forEach(function(x){
       var c=el('div',null,'rep');
       c.appendChild(el('div',x.equipo||'Equipo sin tipo','rep-t'));
