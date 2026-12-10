@@ -344,6 +344,30 @@ route('POST', '/api/password', async ctx => {
 
 // ---- Informes
 const qRepById = db.prepare('SELECT * FROM reports WHERE id=?');
+
+// Asociación automática informe ↔ equipo (sin tocar el PDF). Devuelve el id del equipo o null.
+const REPORT_TAGS = ['repuestos', 'software', 'diagnostico', 'desinstalacion'];
+function cleanTags(v) { return (Array.isArray(v) ? v : []).map(x => String(x)).filter(x => REPORT_TAGS.includes(x)).filter((x, i, a) => a.indexOf(x) === i).join(',') || null; }
+function linkReport(rep, bodyEqId, tags, userId) {
+  let eid = null;
+  if (bodyEqId) { const e = db.prepare('SELECT id FROM equipment WHERE id=?').get(+bodyEqId); if (e) eid = e.id; }
+  if (!eid) { // por cliente + N° de serie exactos
+    const sn = equipos.normSerie(rep.serie), cl = db.prepare('SELECT id FROM clients WHERE nombre_norm=?').get(equipos.normName(rep.cliente));
+    if (sn && cl) { const e = db.prepare('SELECT id FROM equipment WHERE client_id=? AND serie_norm=?').get(cl.id, sn); if (e) eid = e.id; }
+  }
+  db.prepare('UPDATE reports SET equipment_id=COALESCE(?, equipment_id), tags=? WHERE id=?').run(eid, tags, rep.id);
+  if (!eid) eid = rep.equipment_id || null;
+  if (eid && equipos.isPreventivo(rep.tipo)) {
+    const e = db.prepare('SELECT ultimo_prev, frecuencia_meses, proximo_prev FROM equipment WHERE id=?').get(eid);
+    if (!e.ultimo_prev || rep.fecha >= e.ultimo_prev) {
+      const prox = e.frecuencia_meses ? equipos.addMonths(rep.fecha, e.frecuencia_meses) : e.proximo_prev;
+      db.prepare("UPDATE equipment SET ultimo_prev=?, proximo_prev=?, updated_at=datetime('now') WHERE id=?").run(rep.fecha, prox, eid);
+      equipos.audit(db, userId, 'preventivo_registrado', 'equipo', eid, { informe: rep.id, ultimo_prev: rep.fecha, proximo_prev: prox });
+    }
+  }
+  return eid;
+}
+
 route('POST', '/api/reports', async ctx => {
   const u = needStaff(ctx);
   if (!hit('up:' + u.id, 120, 60 * 60e3)) throw new HttpError(429, 'Demasiados envíos seguidos.');
@@ -364,6 +388,7 @@ route('POST', '/api/reports', async ctx => {
     fs.writeFileSync(t0, buf); fs.renameSync(t0, f0);
     db.prepare('UPDATE reports SET fecha=?,cliente=?,tecnico=?,equipo=?,tipo=?,modelo=?,serie=?,problema=?,filename=?,size=? WHERE id=?')
       .run(fecha, cliente, clean(b.tecnico, 100) || existing.tecnico, clean(b.equipo, 100), clean(b.tipo, 100), clean(b.modelo, 120), clean(b.serie, 80), clean(b.problema, 300), safeName(b.name, fecha), buf.length, id);
+    linkReport(Object.assign({}, existing, { fecha, cliente, tipo: clean(b.tipo, 100), serie: clean(b.serie, 80) }), b.equipment_id, cleanTags(b.tags), u.id);
     return send(ctx.res, 200, { ok: true, updated: true });
   }
   if (buf.length > MAX_PDF) throw new HttpError(413, 'El PDF es demasiado grande (máximo 25 MB).');
@@ -373,6 +398,7 @@ route('POST', '/api/reports', async ctx => {
     db.prepare('INSERT INTO reports(id,user_id,fecha,cliente,tecnico,equipo,tipo,modelo,serie,problema,filename,size) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(id, u.id, fecha, cliente, clean(b.tecnico, 100) || u.name, clean(b.equipo, 100), clean(b.tipo, 100), clean(b.modelo, 120), clean(b.serie, 80), clean(b.problema, 300), safeName(b.name, fecha + '_' + cliente), buf.length);
   } catch (e) { try { fs.unlinkSync(file); } catch (_) {} throw e; }
+  linkReport({ id, fecha, cliente, tipo: clean(b.tipo, 100), serie: clean(b.serie, 80) }, b.equipment_id, cleanTags(b.tags), u.id);
   send(ctx.res, 201, { ok: true });
 });
 
@@ -397,6 +423,7 @@ function clientCanSeeReport(u, r) {
 function reportFilter(ctx) {
   const q = ctx.query, w = [], p = [];
   if (ctx.user.role === 'cliente') { w.push('(r.cliente=? OR r.equipment_id IN (SELECT id FROM equipment WHERE client_id=?))'); p.push(ctx.user.cliente || '\u0000', ctx.user.client_id || -1); }
+  if (+q.equipo_id) { w.push('r.equipment_id=?'); p.push(+q.equipo_id); }
   if (DATE_RE.test(q.desde || '')) { w.push('r.fecha>=?'); p.push(q.desde); }
   if (DATE_RE.test(q.hasta || '')) { w.push('r.fecha<=?'); p.push(q.hasta); }
   for (const f of ['cliente', 'tecnico', 'equipo', 'modelo', 'serie']) {
@@ -419,7 +446,7 @@ route('GET', '/api/reports', ctx => {
   const limit = Math.min(1000, Math.max(1, +ctx.query.limit || 200)), offset = Math.max(0, +ctx.query.offset || 0);
   const total = db.prepare('SELECT COUNT(*) AS n FROM reports r ' + f.where).get(...f.params).n;
   const items = db.prepare(
-    'SELECT r.id,r.fecha,r.cliente,r.tecnico,r.equipo,r.tipo,r.modelo,r.serie,r.problema,r.filename,r.size,r.created_at,r.equipment_id,u.name AS subido_por ' +
+    'SELECT r.id,r.fecha,r.cliente,r.tecnico,r.equipo,r.tipo,r.modelo,r.serie,r.problema,r.filename,r.size,r.created_at,r.equipment_id,r.tags,u.name AS subido_por ' +
     'FROM reports r JOIN users u ON u.id=r.user_id ' + f.where + ' ORDER BY r.fecha DESC, r.created_at DESC LIMIT ? OFFSET ?'
   ).all(...f.params, limit, offset);
   if (ctx.user.role === 'cliente') items.forEach(x => { delete x.subido_por; });
@@ -859,6 +886,28 @@ route('GET', '/api/equipment', ctx => {
   send(ctx.res, 200, { items, resumen });
 });
 
+
+// ---- Página pública del QR: datos mínimos, sin sesión
+const CONTACTOS = (() => { try { return JSON.parse(process.env.CONTACTOS_JSON); } catch (_) { return [{ nombre: 'Armando Soarzo', tel: '+56990017155' }, { nombre: 'Marcelo Soarzo', tel: '+56942563247' }]; } })();
+const PID_RE = /^[2-9A-HJKMNP-Z]{10}$/;
+route('GET', '/api/public/equipment/:pid', ctx => {
+  if (!hit('pub:' + clientIp(ctx.req), 120, 10 * 60e3)) throw new HttpError(429, 'Demasiadas consultas seguidas. Intente en unos minutos.');
+  const pid = String(ctx.params.pid || '').toUpperCase();
+  const e = PID_RE.test(pid) && db.prepare('SELECT codigo,tipo,fabricante,modelo FROM equipment WHERE public_id=?').get(pid);
+  if (!e) throw new HttpError(404, 'Este código no corresponde a un equipo registrado.');
+  send(ctx.res, 200, { codigo: e.codigo, tipo: e.tipo, equipo: [e.fabricante, e.modelo].filter(Boolean).join(' ') || null, contactos: CONTACTOS });
+});
+// Con sesión: ficha completa si el usuario tiene acceso (personal SOIM o el cliente dueño)
+route('GET', '/api/equipment/by-public/:pid', ctx => {
+  needUser(ctx);
+  const pid = String(ctx.params.pid || '').toUpperCase();
+  const row = PID_RE.test(pid) && db.prepare('SELECT id FROM equipment WHERE public_id=?').get(pid);
+  if (!row) throw new HttpError(404, 'Equipo no encontrado.');
+  const e = eqOr404(ctx, row.id);
+  const informes = db.prepare('SELECT id,fecha,tipo,tecnico,problema,tags FROM reports WHERE equipment_id=? ORDER BY fecha DESC, created_at DESC').all(e.id);
+  send(ctx.res, 200, { equipo: eqView(e, ctx.user), informes, rol: ctx.user.role });
+});
+
 route('GET', '/api/equipment/meta', ctx => { needUser(ctx); send(ctx.res, 200, { tipos: equipos.TIPOS, estados: equipos.ESTADOS }); });
 
 route('GET', '/api/equipment/import', ctx => {
@@ -983,6 +1032,7 @@ function serveStatic(req, res, pathname) {
   else if (pathname === '/admin') pathname = '/admin.html';
   else if (pathname === '/gastos') pathname = '/gastos.html';
   else if (pathname === '/equipos') pathname = '/equipos.html';
+  else if (/^\/e\/[A-Za-z0-9]{6,20}$/.test(pathname)) pathname = '/equipo.html';
   let file;
   try { file = path.normalize(path.join(PUBLIC, decodeURIComponent(pathname))); } catch (e) { return send(res, 400, 'Solicitud inválida', { 'Content-Type': 'text/plain' }); }
   if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'No encontrado', { 'Content-Type': 'text/plain; charset=utf-8' });

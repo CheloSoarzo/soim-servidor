@@ -109,6 +109,33 @@ async function login(rut, pw, newpw) {
     r = await call('PUT', '/api/reports/r4/equipment', { equipment_id: eOs.id }, adm);
     ok(r.status === 200, 'admin asocia informe a equipo');
     ok((await call('PUT', '/api/reports/r4/equipment', { equipment_id: eOs.id }, tec)).status === 403, 'técnico no asocia');
+
+    // ---- etapa 4: informes nuevos se asocian solos, preventivo, página pública
+    r = await call('GET', '/api/equipment/' + eOs.id, undefined, adm);
+    const pidOs = r.json.equipo.public_id, antes = r.json.informes.length;
+    ok((await call('POST', '/api/reports', rep('r5', 'Hospital Base San José de Osorno', 'Ecógrafo', 'sn-1', 'Mantenimiento preventivo', '2026-11-20'), tec)).status === 201, 'informe nuevo con la misma serie');
+    r = await call('GET', '/api/equipment/' + eOs.id, undefined, adm);
+    ok(r.json.informes.length === antes + 1 && r.json.equipo.ultimo_prev === '2026-11-20' && r.json.equipo.proximo_prev === '2027-05-20', 'se asocia solo y actualiza último/próximo preventivo');
+    r = await call('POST', '/api/reports', Object.assign(rep('r6', 'Hospital Base San José de Osorno', 'Tomógrafo', 'otra', 'Inspección', '2026-11-21'), { equipment_id: all.find(e => e.tipo === 'Tomógrafo').id, tags: ['repuestos', 'software', 'malo'] }), tec);
+    r = await call('GET', '/api/equipment/' + all.find(e => e.tipo === 'Tomógrafo').id, undefined, adm);
+    ok(r.json.informes.some(i => i.id === 'r6' && i.tags === 'repuestos,software'), 'equipo elegido a mano y etiquetas válidas (se descarta la inválida)');
+    ok(r.json.equipo.ultimo_prev == null || r.json.equipo.ultimo_prev !== '2026-11-21', 'una inspección no cambia el último preventivo');
+    await call('POST', '/api/reports', rep('r5', 'Hospital Base San José de Osorno', 'Ecógrafo', 'sn-1', 'Mantenimiento preventivo', '2026-11-20'), tec);
+    r = await call('GET', '/api/equipment/' + eOs.id, undefined, adm);
+    ok(r.json.informes.filter(i => i.id === 'r5').length === 1, 'reenviar el mismo informe no duplica');
+    r = await call('GET', '/api/public/equipment/' + pidOs);
+    ok(r.status === 200 && r.json.codigo && Object.keys(r.json).sort().join() === 'codigo,contactos,equipo,tipo', 'página pública: solo datos mínimos, sin sesión');
+    ok(!/Osorno|SN-1|sn-1/.test(JSON.stringify(r.json)), 'página pública no muestra cliente ni serie');
+    ok((await call('GET', '/api/public/equipment/AAAAAAAAAA')).status === 404 && (await call('GET', '/api/public/equipment/xx')).status === 404, 'código inexistente → 404');
+    ok((await call('GET', '/api/equipment/by-public/' + pidOs)).status === 401, 'ficha completa pide sesión');
+    ok((await call('GET', '/api/equipment/by-public/' + pidOs, undefined, cAl)).status === 404, 'otro cliente no accede a la ficha');
+    r = await call('GET', '/api/equipment/by-public/' + pidOs, undefined, cOs);
+    ok(r.status === 200 && r.json.informes.length >= 3 && !('observaciones' in r.json.equipo), 'su cliente sí, sin observaciones internas');
+    r = await call('GET', '/api/reports?equipo_id=' + eOs.id, undefined, cOs);
+    ok(r.json.items.every(i => i.equipment_id === eOs.id), 'filtro de informes por equipo');
+    r = await call('GET', '/api/reports?equipo_id=' + eAl.id, undefined, cOs);
+    ok(r.json.total === 0, 'cliente no ve informes de equipos ajenos filtrando por equipo');
+    ok((await call('GET', '/pagina-inexistente')).status === 404 && (await call('GET', '/e/' + pidOs)).status === 200, 'la ruta /e/<código> sirve la página');
   } catch (e) { fail++; console.log('error inesperado', e); }
   srv.kill('SIGTERM');
   console.log(pass + ' correctas, ' + fail + ' con fallo');
