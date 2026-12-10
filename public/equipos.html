@@ -32,6 +32,7 @@
 td.chk,th.chk{width:36px}
 .mini{font-size:.88rem;color:var(--mu)}
 .back{margin-bottom:10px}
+button.p2{background:var(--ac);color:var(--act);border-color:var(--ac)}
 </style>
 </head>
 <body class="wide">
@@ -159,7 +160,7 @@ td.chk,th.chk{width:36px}
 <div class="card">
 <h2>Clientes</h2>
 <p class="hint">Si un mismo cliente quedó escrito de dos formas, use «Fusionar»: sus equipos y cuentas pasan al cliente que elija. Los PDF de informes no se modifican.</p>
-<div class="scroll"><table><thead><tr><th>Cliente</th><th>Equipos</th><th>Cuentas</th><th></th></tr></thead><tbody id="cbody"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Cliente</th><th>Equipos</th><th>Cuentas</th><th>Acciones</th></tr></thead><tbody id="cbody"></tbody></table></div>
 </div>
 </section>
 
@@ -247,7 +248,7 @@ function show(which){
   window.scrollTo(0,0);
 }
 $('tb-list').onclick=function(){show('list');loadList()};
-$('tb-cli').onclick=function(){show('cli');renderClients()};
+$('tb-cli').onclick=function(){show('cli');loadClients().then(renderClients)};
 $('tb-imp').onclick=function(){show('imp')};
 $('tb-aud').onclick=function(){show('aud');loadAud(true)};
 $('dback').onclick=$('nback').onclick=function(){show('list');loadList()};
@@ -262,7 +263,11 @@ function renderClients(){
   var b=$('cbody');b.textContent='';
   CLIENTS.forEach(function(c){
     var tr=el('tr');tr.appendChild(td(c.nombre,'wrap'));tr.appendChild(td(String(c.equipos),'n'));tr.appendChild(td(String(c.usuarios),'n'));
-    var a=el('td'),r=el('button','Cambiar nombre','s');r.type='button';
+    var a=el('td'),ve=el('button','Ver equipos','s'),ag=el('button','Agregar equipo','s p2');ve.type=ag.type='button';
+    ve.onclick=function(){$('fq').value='';$('fe').value='';PREV='';$('fc').value=String(c.id);show('list');loadList()};
+    ag.onclick=function(){newEq(c.id)};
+    a.appendChild(ag);a.appendChild(ve);
+    var r=el('button','Cambiar nombre','s');r.type='button';r.style.marginLeft='6px';
     r.onclick=function(){var n=prompt('Nuevo nombre para el cliente:',c.nombre);if(n===null||!n.trim())return;
       api('PATCH','/api/clients/'+c.id,{nombre:n}).then(function(){return loadClients()}).then(renderClients).catch(function(e){alert(e.message)})};
     var m=el('button','Fusionar con otro…','s');m.type='button';m.style.marginLeft='6px';
@@ -278,7 +283,7 @@ function renderClients(){
 }
 $('cf').onsubmit=async function(ev){
   ev.preventDefault();var m=$('cmsg');m.className='msg';
-  try{await api('POST','/api/clients',{nombre:$('c_new').value});$('c_new').value='';await loadClients();renderClients();m.className='msg good';m.textContent='Cliente creado.'}
+  try{await api('POST','/api/clients',{nombre:$('c_new').value});$('c_new').value='';await loadClients();renderClients();m.className='msg good';m.textContent='Cliente creado. Use «Agregar equipo» en su fila para registrar sus equipos.'}
   catch(e){m.className='msg err';m.textContent=e.message}
 };
 
@@ -416,11 +421,12 @@ async function downloadLabel(e,fmt,kind){
 }
 
 // ---------- nuevo equipo
-$('fnew').onclick=function(){
-  tipoOpts($('n_tipo'),null);$('nmsg').textContent='';
+$('fnew').onclick=function(){newEq($('fc').value||'')};
+function newEq(cid){
+  tipoOpts($('n_tipo'),null);$('nmsg').textContent='';$('n_client').value=cid?String(cid):'';
   $('nhint').textContent=isAdmin()?'Podrá completar el resto de los datos en la ficha del equipo.':'Anote lo básico. Un administrador completará y revisará el resto; el equipo queda «por revisar».';
   show('new');
-};
+}
 $('nf').onsubmit=async function(ev){
   ev.preventDefault();var m=$('nmsg');m.className='msg';m.textContent='Creando…';
   try{
