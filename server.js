@@ -419,7 +419,7 @@ route('GET', '/api/reports', ctx => {
   const limit = Math.min(1000, Math.max(1, +ctx.query.limit || 200)), offset = Math.max(0, +ctx.query.offset || 0);
   const total = db.prepare('SELECT COUNT(*) AS n FROM reports r ' + f.where).get(...f.params).n;
   const items = db.prepare(
-    'SELECT r.id,r.fecha,r.cliente,r.tecnico,r.equipo,r.tipo,r.modelo,r.serie,r.problema,r.filename,r.size,r.created_at,u.name AS subido_por ' +
+    'SELECT r.id,r.fecha,r.cliente,r.tecnico,r.equipo,r.tipo,r.modelo,r.serie,r.problema,r.filename,r.size,r.created_at,r.equipment_id,u.name AS subido_por ' +
     'FROM reports r JOIN users u ON u.id=r.user_id ' + f.where + ' ORDER BY r.fecha DESC, r.created_at DESC LIMIT ? OFFSET ?'
   ).all(...f.params, limit, offset);
   if (ctx.user.role === 'cliente') items.forEach(x => { delete x.subido_por; });
@@ -858,6 +858,8 @@ route('GET', '/api/equipment', ctx => {
   items.forEach(e => { resumen[e.prev_estado]++; if (e.por_revisar) resumen.por_revisar++; });
   send(ctx.res, 200, { items, resumen });
 });
+
+route('GET', '/api/equipment/meta', ctx => { needUser(ctx); send(ctx.res, 200, { tipos: equipos.TIPOS, estados: equipos.ESTADOS }); });
 
 route('GET', '/api/equipment/import', ctx => {
   needAdmin(ctx);
